@@ -1,0 +1,5 @@
+.DS_Store
+__pycache__/
+
+# O mapa de pastas de cada pessoa fica so no computador dela
+arquivista/mapa.md

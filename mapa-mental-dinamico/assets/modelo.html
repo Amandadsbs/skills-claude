@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mapa mental dinâmico</title>
+<style>
+:root {
+  --p-deep: #1F2440;
+  --p-deep-2: #343B6B;
+  --p-deep-3: #151930;
+  --p-teal: #4B57B8;
+  --p-teal-2: #8FA0F0;
+  --p-lime: #FFE08A;
+  --p-mint: #ECEEF7;
+  --p-ink: #292D32;
+  --p-mute-1: #5B6178;
+  --p-mute-2: #A0A6BA;
+  --p-white: #FFFFFF;
+  --ok-bg: #E5F3E1; --ok-ink: #2F6B22;
+  --ruim-bg: #F8E3E3; --ruim-ink: #AC3F4F;
+  --pessoa-bg: #FFF3DC; --pessoa-ink: #7A5410;
+  --script-bg: #E7EAFB;
+  --font: system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+  --ls: 0.020em;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  font-family: var(--font); font-stretch: 100%; letter-spacing: var(--ls);
+  color: var(--p-ink); background: #F5F6FA;
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; letter-spacing: inherit; cursor: pointer; }
+p { margin: 0; line-height: 1.45; }
+h2, h3 { margin: 0; }
+
+/* Palco de 1920 por 1080, escalado para caber na tela */
+#palco { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; overflow: hidden; transform-origin: center center; }
+/* Quadro do mapa, movido pela câmera */
+#mundo {
+  position: absolute; left: 0; top: 0; width: 5700px; height: 3300px; transform-origin: 0 0;
+  transition: transform 1.25s cubic-bezier(.65, .02, .25, 1);
+  background-color: #F5F6FA;
+  background-image: radial-gradient(circle, #D3D7E6 1.6px, transparent 1.8px);
+  background-size: 40px 40px;
+}
+#linhas { position: absolute; left: 0; top: 0; width: 5700px; height: 3300px; overflow: visible; pointer-events: none; }
+#linhas path { fill: none; stroke-linecap: round; transition: stroke-dashoffset .9s ease; }
+#linhas path.galho { stroke-width: 7; }
+#linhas path.folha { stroke-width: 3.5; }
+#linhas path.elo { stroke-width: 3; stroke-dasharray: 2 10 !important; stroke-dashoffset: 0 !important; transition: opacity .6s ease .3s; }
+
+/* Nós */
+.no { position: absolute; transition: opacity .5s ease .35s, transform .5s cubic-bezier(.3, 1.4, .5, 1) .35s; transform: rotate(var(--r, 0deg)); }
+.no.oculto { opacity: 0; transform: rotate(var(--r, 0deg)) scale(.86); transition: opacity .25s ease, transform .25s ease; pointer-events: none; }
+.no.sobre { z-index: 5; }
+
+.centro {
+  background: var(--p-deep); color: var(--p-mint); border-radius: 28px; padding: 34px 44px; text-align: center;
+  box-shadow: 0 0 0 10px rgba(31, 36, 64, .08);
+}
+.centro .olho { font-size: 20px; color: var(--p-lime); display: flex; align-items: center; justify-content: center; gap: 10px; }
+.centro h2 { font-size: 50px; font-weight: 300; color: var(--p-white); margin-top: 10px; line-height: 1.12; }
+.centro h2 strong { font-weight: 500; color: var(--p-lime); }
+
+.topico { background: var(--p-white); border: 3px solid var(--cor); border-radius: 22px; padding: 22px 28px; }
+.topico .fase { display: inline-flex; align-items: center; gap: 10px; font-size: 18px; color: var(--cor); font-weight: 500; }
+.topico .fase .bola { width: 34px; height: 34px; border-radius: 999px; background: var(--cor); color: var(--p-white); display: grid; place-items: center; }
+.topico h3 { font-size: 36px; font-weight: 500; color: var(--p-deep); margin-top: 8px; }
+.topico p { font-size: 22px; color: var(--p-mute-1); margin-top: 6px; }
+
+.card { background: var(--p-white); border: 1px solid #DDE7E3; border-radius: 16px; padding: 22px 24px; }
+.card.escuro { background: var(--p-deep); border-color: var(--p-deep); color: var(--p-mint); }
+.icone { width: 46px; height: 46px; border-radius: 10px; background: var(--p-mint); color: var(--p-teal); display: grid; place-items: center; flex: none; }
+.card.escuro .icone { background: var(--p-deep-2); color: var(--p-lime); }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 17px; padding: 6px 12px; border-radius: 8px; background: var(--p-mint); color: var(--p-deep); white-space: nowrap; }
+.chip.ia { background: var(--p-deep); color: var(--p-lime); }
+.card.escuro .chip.ia { background: var(--p-deep-2); }
+.chip.pessoa { background: var(--pessoa-bg); color: var(--pessoa-ink); }
+.chip.script { background: var(--script-bg); color: var(--p-deep-2); }
+
+/* Texto solto */
+.texto { font-size: 26px; color: var(--p-deep); line-height: 1.35; }
+.texto.grande { font-size: 54px; font-weight: 300; line-height: 1.12; }
+.texto.grande strong { font-weight: 500; }
+.folha-txt { font-size: 25px; color: var(--p-deep); background: var(--p-white); border-bottom: 3px solid var(--cor); padding: 10px 6px 8px; border-radius: 6px 6px 0 0; }
+
+/* Notas adesivas */
+.postit { padding: 26px 24px; border-radius: 4px; box-shadow: 0 10px 22px rgba(31, 36, 64, .10); }
+.postit h3 { font-size: 25px; font-weight: 500; margin-bottom: 8px; line-height: 1.2; }
+.postit p { font-size: 20px; line-height: 1.4; }
+.postit.rosa { background: #F9D9DF; color: #6B2433; }
+.postit.lima { background: var(--p-lime); color: var(--p-deep); }
+.postit.ambar { background: #FBE3B4; color: #5E3F08; }
+.postit .icone { background: rgba(255, 255, 255, .6); color: inherit; margin-bottom: 14px; }
+
+/* Pergunta em destaque */
+.pergunta { padding: 34px 38px; display: flex; gap: 24px; align-items: flex-start; }
+.pergunta p { font-size: 30px; font-weight: 300; color: var(--p-white); line-height: 1.35; }
+.pergunta strong { color: var(--p-lime); font-weight: 400; }
+
+/* Camadas de uma arquitetura */
+.camada { display: flex; flex-direction: column; gap: 12px; height: 340px; }
+.camada .nome { font-size: 17px; color: var(--p-teal); }
+.camada.escuro .nome { color: var(--p-lime); }
+.camada h3 { font-size: 26px; font-weight: 500; color: var(--p-deep); line-height: 1.2; }
+.camada.escuro h3 { color: var(--p-white); }
+.camada p { font-size: 19px; color: var(--p-mute-1); }
+.camada.escuro p { color: rgba(236, 238, 247, .8); }
+.camada .chips { margin-top: auto; }
+.camada .ordem { position: absolute; top: -16px; right: 18px; width: 34px; height: 34px; border-radius: 999px; background: var(--cor); color: var(--p-white); display: grid; place-items: center; font-size: 16px; }
+
+/* Passos e trilha com visor */
+.passo { height: 230px; transition: background .35s, border-color .35s, transform .35s; }
+.passo.alto { height: 260px; }
+.passo.alto h3 { font-size: 26px; }
+.passo.alto p { font-size: 20px; }
+.passo .n { font-size: 15px; color: var(--p-mute-2); display: block; margin-bottom: 12px; }
+.passo .icone { width: 40px; height: 40px; margin-bottom: 12px; }
+.passo h3 { font-size: 22px; font-weight: 500; color: var(--p-deep); margin-bottom: 6px; line-height: 1.2; }
+.passo p { font-size: 17px; color: var(--p-mute-1); }
+.passo.feito { border-color: var(--p-teal-2); }
+.passo.agora { background: var(--p-deep); border-color: var(--p-deep); }
+.passo.agora h3 { color: var(--p-white); }
+.passo.agora p { color: rgba(236, 238, 247, .8); }
+.passo.agora .n { color: var(--p-lime); }
+.passo.agora .icone { background: var(--p-deep-2); color: var(--p-lime); }
+.visor { display: flex; align-items: center; gap: 18px; }
+.visor .rotulo { font-size: 18px; color: var(--p-mute-1); width: 250px; flex: none; }
+.visor .arquivo { flex: 1; font-size: 26px; color: var(--p-deep); background: var(--p-mint); border-radius: 10px; padding: 16px 22px; display: flex; align-items: center; gap: 12px; transition: background .3s; }
+.visor .arquivo.pronto { background: var(--ok-bg); }
+.mini { display: flex; align-items: center; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+.mini .chip { font-size: 19px; padding: 10px 16px; }
+.mini svg { color: var(--p-mute-2); }
+.bloco h3 { font-size: 26px; font-weight: 500; color: var(--p-deep); margin-bottom: 6px; }
+.bloco p { font-size: 20px; color: var(--p-mute-1); }
+
+/* Tela ilustrativa de uma ferramenta, com código */
+.tela { background: var(--p-white); border: 1px solid #C9D6D2; border-radius: 14px; overflow: hidden; box-shadow: 0 24px 60px rgba(31, 36, 64, .22); }
+.tela .barra { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-bottom: 1px solid #E3EAE7; }
+.tela .pontos { display: flex; gap: 7px; }
+.tela .pontos i { width: 12px; height: 12px; border-radius: 999px; background: #DADADA; }
+.tela .app { font-size: 20px; color: var(--p-deep); }
+.tela .proj { font-size: 18px; color: var(--p-mute-1); }
+.tela .ilus { margin-left: auto; font-size: 15px; color: var(--p-mute-1); background: var(--p-mint); border-radius: 6px; padding: 4px 10px; }
+.tela .corpo { display: grid; grid-template-columns: 220px 1fr; }
+.tela .lado { background: #F7F9F8; border-right: 1px solid #E3EAE7; padding: 16px; font-size: 16px; color: var(--p-mute-1); }
+.tela .lado b { display: block; font-weight: 500; color: var(--p-mute-2); font-size: 14px; margin: 4px 0 10px; }
+.tela .lado .arq { padding: 8px 10px; border-radius: 6px; margin-bottom: 4px; }
+.tela .lado .arq.on { background: var(--script-bg); color: var(--p-deep); }
+.tela .ferr { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid #E3EAE7; font-size: 16px; }
+.tela .ferr .bt { padding: 6px 12px; border-radius: 6px; color: var(--p-deep); background: var(--p-mint); }
+.tela .ferr .bt.exe { background: var(--p-deep); color: var(--p-lime); }
+.tela .ferr .sel { padding: 6px 12px; border-radius: 6px; border: 1px solid #DDE7E3; color: var(--p-ink); font-family: var(--mono); letter-spacing: 0; }
+.tela pre { margin: 0; padding: 10px 0; font-family: var(--mono); letter-spacing: 0; font-size: 16px; line-height: 22px; color: #2B3A40; counter-reset: ln; }
+.tela pre span.l { display: block; min-height: 22px; padding-left: 64px; position: relative; white-space: pre; }
+.tela pre span.l::before { counter-increment: ln; content: counter(ln); position: absolute; left: 0; width: 44px; text-align: right; color: var(--p-mute-2); }
+.tela pre span.l.marca { background: #FFF8D9; }
+.tela .c { color: #6A8A80; } .tela .k { color: #8A3FA0; } .tela .s { color: #2F6B22; } .tela .f { color: #1F5FA8; }
+.tela .reg { border-top: 1px solid #E3EAE7; padding: 10px 16px; font-size: 15px; color: var(--p-mute-1); display: flex; gap: 22px; }
+.tela .reg .ok { color: var(--ok-ink); }
+
+/* Listas e erro que virou regra */
+.lista-check { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.lista-check li { display: flex; gap: 12px; font-size: 23px; line-height: 1.35; }
+.lista-check li svg { flex: none; margin-top: 3px; }
+.card.escuro .lista-check li svg { color: var(--p-lime); }
+.card:not(.escuro) .lista-check li svg { color: var(--p-teal); }
+.erro .rot { font-size: 16px; color: #9A6A12; margin-bottom: 8px; display: block; }
+.erro p { font-size: 20px; }
+.erro .regra { margin-top: 12px; padding-top: 12px; border-top: 1px dashed rgba(94, 63, 8, .3); display: flex; gap: 10px; }
+.erro .regra svg { flex: none; margin-top: 2px; }
+
+/* Árvore de pastas */
+.pasta-no { display: flex; align-items: center; gap: 12px; font-size: 24px; color: var(--p-deep); background: var(--p-white); border: 2px solid var(--cor); border-radius: 12px; padding: 12px 18px; white-space: nowrap; }
+.pasta-no svg { color: var(--cor); flex: none; }
+.pasta-no.auto { background: var(--script-bg); }
+.pasta-no.auto .chip { margin-left: 8px; }
+
+/* Lista numerada e painel */
+.montagem h3, .regras h3 { font-size: 24px; font-weight: 500; color: var(--p-deep); }
+.montagem ol { counter-reset: p; list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.montagem li { counter-increment: p; display: grid; grid-template-columns: 36px 1fr; gap: 12px; font-size: 21px; line-height: 1.35; }
+.montagem li::before { content: counter(p); width: 32px; height: 32px; border-radius: 999px; background: var(--p-deep-2); color: var(--p-lime); display: grid; place-items: center; font-size: 15px; }
+.dash { background: #F7F7F7; padding: 16px; }
+.dash-topo { display: flex; align-items: center; gap: 12px; background: var(--p-deep); color: var(--p-mint); border-radius: 12px; padding: 14px 18px; font-size: 20px; }
+.dash-topo .fic { margin-left: auto; font-size: 16px; background: var(--p-lime); color: var(--p-deep); border-radius: 6px; padding: 4px 10px; }
+.veredito { margin-top: 12px; background: var(--p-white); border: 1px solid var(--p-mint); border-radius: 12px; padding: 16px 18px; display: flex; gap: 14px; align-items: center; font-size: 21px; color: var(--p-deep); }
+.veredito .icone { width: 40px; height: 40px; background: var(--pessoa-bg); color: #9A6A12; }
+.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+.kpi { background: var(--p-white); border: 1px solid var(--p-mint); border-radius: 12px; padding: 16px 18px; }
+.kpi .r { font-size: 17px; color: var(--p-mute-1); min-height: 44px; line-height: 1.3; }
+.kpi .v { font-size: 36px; font-weight: 500; color: var(--p-deep); font-variant-numeric: tabular-nums; margin-top: 4px; }
+.kpi.falta .v { color: var(--p-mute-2); }
+.kpi .c { font-size: 17px; margin-top: 6px; min-height: 46px; }
+.kpi .c .antes { display: block; color: var(--p-mute-2); }
+.kpi .c .var { display: block; }
+.kpi .c.piora .var { color: var(--ruim-ink); }
+.kpi .c.melhora .var { color: var(--ok-ink); }
+.kpi .c.neutro .var { color: var(--p-mute-1); }
+.regras p { font-size: 21px; margin-top: 10px; }
+[data-revela] { transition: opacity .5s ease; }
+[data-revela].escondido { opacity: 0; }
+
+/* Papéis e pedido para copiar */
+.papel h3 { font-size: 34px; font-weight: 400; color: var(--p-deep); margin: 16px 0 8px; }
+.papel.escuro h3 { color: var(--p-white); }
+.papel p { font-size: 22px; color: var(--p-mute-1); }
+.papel.escuro p { color: rgba(236, 238, 247, .8); }
+.papel .ex { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--p-mint); font-size: 19px; }
+.papel.escuro .ex { border-color: rgba(236, 238, 247, .15); }
+.pedido { display: grid; grid-template-columns: 380px 1fr; gap: 28px; align-items: start; }
+.pedido h3 { font-size: 28px; font-weight: 500; color: var(--p-deep); margin-bottom: 8px; }
+.pedido .peq { font-size: 20px; color: var(--p-mute-1); }
+.pedido pre {
+  margin: 0; white-space: pre-wrap; font-family: var(--font); font-size: 20px; line-height: 1.5; color: var(--p-mint);
+  background: var(--p-deep-3); border-radius: 14px; padding: 20px 24px; letter-spacing: var(--ls);
+}
+.pedido pre mark { background: none; color: var(--p-lime); }
+.btn { display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 8px; background: var(--p-teal); color: var(--p-white); padding: 12px 20px; font-size: 19px; margin-top: 16px; }
+.btn:hover { background: var(--p-deep-2); }
+.btn:focus-visible { outline: 3px solid var(--p-teal-2); outline-offset: 2px; }
+.copiado { display: block; font-size: 17px; color: var(--p-teal); margin-top: 8px; opacity: 0; transition: opacity .2s; }
+.copiado.on { opacity: 1; }
+
+/* Cursor que vai até o item novo */
+#cursor { position: absolute; left: 0; top: 0; transition: transform 1.1s cubic-bezier(.65, .02, .25, 1), opacity .4s; pointer-events: none; z-index: 6; }
+#cursor svg { display: block; filter: drop-shadow(0 4px 8px rgba(31, 36, 64, .25)); }
+#cursor .nome { position: absolute; left: 30px; top: 30px; font-size: 22px; padding: 6px 16px; border-radius: 999px; white-space: nowrap; background: var(--p-deep); color: var(--p-lime); transition: background .3s, color .3s; }
+#cursor.pessoa .nome { background: #F2B544; color: var(--p-deep); }
+#cursor.pessoa svg path { fill: #F2B544; }
+#cursor.fora { opacity: 0; }
+
+/* Contador discreto */
+.rodape { position: absolute; left: 40px; right: 40px; bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; font-size: 15px; color: var(--p-mute-2); }
+.rodape .esq { display: flex; align-items: center; gap: 18px; }
+.rodape .barra { position: absolute; left: 0; right: 0; bottom: -8px; height: 3px; background: rgba(160, 166, 186, .25); border-radius: 3px; overflow: hidden; }
+.rodape .barra i { display: block; height: 100%; width: 0; background: var(--p-teal); transition: width .4s ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 20.5H7c-3 0-5-1.5-5-5v-7c0-3.5 2-5 5-5h10c3 0 5 1.5 5 5v7c0 3.5-2 5-5 5Z"/><path d="m17 9-3.13 2.5c-1.03.82-2.72.82-3.75 0L7 9"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10 6 12l2 2M16 10l2 2-2 2"/><path d="M9 22h6c5 0 7-2 7-7V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7Z"/><path d="m13 9.5-2 5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11v6c0 4-1 5-5 5H7c-4 0-5-1-5-5V7c0-4 1-5 5-5h1.5c1.5 0 1.83.44 2.4 1.2l1.5 2c.38.5.6.8 1.6.8h3c4 0 5 1 5 5Z"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 7v10c0 3-1.5 5-5 5H8c-3.5 0-5-2-5-5V7c0-3 1.5-5 5-5h8c3.5 0 5 2 5 5Z"/><path d="M14.5 4.5v2c0 1.1.9 2 2 2h2M8 13h4M8 17h8"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 22h20"/><path d="M9.75 4v18h4.5V4c0-1.1-.45-2-1.8-2h-.9c-1.35 0-1.8.9-1.8 2ZM3 10v12h4V10c0-1.1-.4-2-1.6-2h-.8C3.4 8 3 8.9 3 10ZM17 15v7h4v-7c0-1.1-.4-2-1.6-2h-.8c-1.2 0-1.6.9-1.6 2Z"/></symbol>
+    <symbol id="i-brain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 9.5 7.5 4 10l5.5 2.5L12 18l2.5-5.5L20 10l-5.5-2.5L12 2Z"/><path d="m19 16-1 2-2 1 2 1 1 2 1-2 2-1-2-1-1-2Z"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM20.6 22c0-3.87-3.85-7-8.6-7s-8.6 3.13-8.6 7"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22c5.5 0 10-4.5 10-10S17.5 2 12 2 2 6.5 2 12s4.5 10 10 10Z"/><path d="m7.75 12 2.83 2.83 5.67-5.66"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v5M12 21.4H5.94c-3.47 0-4.92-2.48-3.24-5.51l3.12-5.62L8.76 5c1.78-3.21 4.7-3.21 6.48 0l2.94 5.28 3.12 5.62c1.68 3.03.22 5.51-3.24 5.51H12Z"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 21a9.5 9.5 0 1 0 0-19 9.5 9.5 0 0 0 0 19ZM22 22l-2-2"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12c0 5.5-4.5 10-10 10S2 17.5 2 12 6.5 2 12 2s10 4.5 10 10Z"/><path d="m15.7 15.2-3.1-1.85c-.54-.32-.98-1.09-.98-1.72V7.53"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4.17 15.3 4.53 4.53a4.78 4.78 0 0 0 6.75 0l4.39-4.39a4.78 4.78 0 0 0 0-6.75L15.3 4.17a4.75 4.75 0 0 0-3.6-1.39l-5 .24c-2 .09-3.59 1.68-3.69 3.67l-.24 5c-.06 1.35.45 2.66 1.4 3.61Z"/><path d="M9.5 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9V6.5C2 4 4 2 6.5 2H9M15 2h2.5C20 2 22 4 22 6.5V9M22 16v1.5c0 2.5-2 4.5-4.5 4.5H16M9 22H6.5C4 22 2 20 2 17.5V15M17 12H7"/></symbol>
+    <symbol id="i-repeat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.58 5.16h12.84c1.54 0 2.78 1.24 2.78 2.78v3.08"/><path d="m6.62 2.12-3.04 3.04 3.04 3.04M20.42 18.84H7.58c-1.54 0-2.78-1.24-2.78-2.78v-3.08"/><path d="m17.38 21.88 3.04-3.04-3.04-3.04"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 12.9v4.2c0 3.5-1.4 4.9-4.9 4.9H6.9C3.4 22 2 20.6 2 17.1v-4.2C2 9.4 3.4 8 6.9 8h4.2c3.5 0 4.9 1.4 4.9 4.9Z"/><path d="M22 6.9v4.2c0 3.5-1.4 4.9-4.9 4.9H16v-3.1C16 9.4 14.6 8 11.1 8H8V6.9C8 3.4 9.4 2 12.9 2h4.2C20.6 2 22 3.4 22 6.9Z"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M14 6l6 6-6 6"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8.3 18.04v-1.16c-2.3-1.39-4.19-4.1-4.19-6.98 0-4.95 4.55-8.83 9.69-7.71 2.26.5 4.24 2 5.27 4.07 2.09 4.2-.11 8.66-3.34 10.61v1.16c0 .29.11.96-.96.96H9.26c-1.1.01-.96-.42-.96-.95ZM8.5 22c2.29-.65 4.71-.65 7 0"/></symbol>
+  </defs>
+</svg>
+
+<div id="palco">
+  <div id="mundo">
+    <svg id="linhas" viewBox="0 0 5700 3300"></svg>
+    <div id="cursor" class="fora">
+      <svg width="34" height="38" viewBox="0 0 34 38"><path d="M2 2 L31 17 L17 21 L11 35 Z" fill="#1F2440" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>
+      <span class="nome">IA</span>
+    </div>
+  </div>
+  <div class="rodape">
+    <span class="esq"><span id="dica">Use a seta para a direita ou dois cliques para avançar, e a seta para a esquerda para voltar</span></span>
+    <span id="contador"></span>
+    <div class="barra"><i id="barra"></i></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const ic = (id, w = 22) => `<svg width="${w}" height="${w}"><use href="#${id}"/></svg>`;
+  const $ = id => document.getElementById(id);
+
+  // ===== Ferramentas de montagem, não mudam entre materiais =====
+
+  // Oito células de 1800 por 1000 em volta do centro, nomeadas pelos pontos cardeais
+  const CELULAS = {
+    o: [100, 1150], no: [100, 100], n: [1950, 100], ne: [3800, 100],
+    l: [3800, 1150], se: [3800, 2200], s: [1950, 2200], so: [100, 2200],
+  };
+  // Ordem horária sugerida conforme o número de ramos
+  const DISPOSICAO = {
+    3: ['no', 'ne', 's'], 4: ['no', 'ne', 'se', 'so'], 5: ['no', 'ne', 'l', 's', 'o'],
+    6: ['no', 'n', 'ne', 'se', 's', 'so'], 7: ['no', 'n', 'ne', 'l', 'se', 's', 'so'],
+    8: ['o', 'no', 'n', 'ne', 'l', 'se', 's', 'so'],
+  };
+  const CEL = {}, COR = {};
+  const nos = [], trilhas = [];
+  let ORDEM = [];
+
+  // Ramos: [{ id, cor, cel? }] na ordem em que serão apresentados
+  function ramos(lista) {
+    const disp = DISPOSICAO[lista.length];
+    if (!disp) throw new Error('Use de 3 a 8 ramos');
+    lista.forEach((r, k) => { CEL[r.id] = CELULAS[r.cel || disp[k]]; COR[r.id] = r.cor; });
+    ORDEM = lista.map(r => r.id);
+  }
+  // Um nó: ramo, passo em que aparece, posição dentro da célula, largura e conteúdo
+  const no = (fase, b, x, y, w, html, opts = {}) => nos.push({ fase, b, x, y, w, html, ...opts });
+  // O tópico do ramo, ligado ao centro por um galho
+  const topico = (fase, rotulo, titulo, frase, x, y, w = 560) =>
+    no(fase, 1, x, y, w, `<div class="fase"><span class="bola">${rotulo}</span>${typeof rotulo === 'number' ? 'Fase ' + rotulo : ''}</div><h3>${titulo}</h3><p>${frase}</p>`, { id: 't-' + fase, cls: 'topico', de: 'centro', galho: true });
+  const centro = (olho, titulo) => nos.push({ fase: 'centro', b: 0, x: 2420, y: 1505, w: 860, id: 'centro', cls: 'centro', abs: true,
+    html: `<div class="olho">${ic('i-brain', 24)}${olho}</div><h2>${titulo}</h2>` });
+  // Trilha de passos com visor: cada tecla leva um passo adiante. Devolve o próximo passo livre do ramo.
+  function trilha(fase, b0, id, passos, opts = {}) {
+    const { x = 20, y = 60, larg = 230, gap = 25, de = 't-' + fase, visorY = 380, visorW = 1760 } = opts;
+    passos.forEach(([i, t, p], k) => no(fase, b0, x + k * (larg + gap), y, larg,
+      `<div class="card passo" data-trilha="${id}" data-passo="${k}"><span class="n">Passo ${k + 1}</span><div class="icone">${ic(i, 20)}</div><h3>${t}</h3><p>${p}</p></div>`,
+      { id: id + k, de: k ? null : de, elo: k ? id + (k - 1) : null }));
+    if (passos[0].length > 3) no(fase, b0, x, visorY, visorW,
+      `<div class="card visor"><div class="rotulo" id="${id}-rot"></div><div class="arquivo" id="${id}-arq">${ic('i-doc')}<span></span></div></div>`, {});
+    trilhas.push({ fase, b0, id, passos, pronto: opts.pronto ?? passos.length - 2 });
+    return b0 + passos.length;
+  }
+  // Tela ilustrativa de uma ferramenta, com código. Linhas: texto já marcado com <span class="k|s|f|c">.
+  const tela = ({ app, projeto, arquivos = [], lado = '', funcao = '', linhas, marca = [], rodape = 'Execução concluída' }) =>
+    `<div class="tela"><div class="barra"><span class="pontos"><i></i><i></i><i></i></span><span class="app">${app}</span><span class="proj">${projeto}</span><span class="ilus">Ilustração, código simplificado</span></div><div class="corpo"><div class="lado"><b>Arquivos</b>${arquivos.map((a, k) => `<div class="arq ${k ? '' : 'on'}">${a}</div>`).join('')}${lado}</div><div><div class="ferr"><span class="bt exe">Executar</span><span class="bt">Depurar</span>${funcao ? `<span class="sel">${funcao}</span>` : ''}</div><pre>${linhas.map((l, k) => `<span class="l${marca.includes(k + 1) ? ' marca' : ''}">${l}</span>`).join('')}</pre><div class="reg"><span>Registro de execução</span><span class="ok">${rodape}</span></div></div></div></div>`;
+
+  // ===== CONTEÚDO DO MATERIAL: edite daqui até o fim do bloco =====
+  // Este modelo explica o próprio formato. Troque tudo pelo roteiro aprovado.
+
+  document.title = 'Mapa mental dinâmico';
+
+  ramos([
+    { id: 'partida', cor: '#343B6B' },
+    { id: 'problema', cor: '#C2586B' },
+    { id: 'solucao', cor: '#4B57B8' },
+    { id: 'fluxo', cor: '#3C7FA6' },
+    { id: 'resultado', cor: '#7A5BB5' },
+    { id: 'licao', cor: '#1F2440' },
+  ]);
+
+  centro('Modelo do formato', 'Um mapa que <strong>se revela a cada tecla</strong>');
+
+  // Ramo 1
+  topico('partida', 1, 'O ponto de partida', 'Uma frase curta que situa quem assiste.', 1180, 700);
+  no('partida', 1, 40, 70, 1060, `<p class="texto grande">A frase de abertura, com <strong>a parte que importa em destaque.</strong></p>`, { de: 't-partida' });
+  ['Primeiro fato do contexto', 'Segundo fato do contexto', 'Terceiro fato do contexto'].forEach((t, k) =>
+    no('partida', 2, 40, 420 + k * 100, 560, `<p class="folha-txt">${t}</p>`, { de: 't-partida', h: true, atraso: k * 120 }));
+  no('partida', 3, 640, 420, 480, `<div class="card escuro pergunta"><div class="icone">${ic('i-bulb', 26)}</div><p>A pergunta que <strong>conduz o resto do mapa</strong>.</p></div>`, { de: 't-partida' });
+
+  // Ramo 2
+  topico('problema', 2, 'O problema', 'Como era antes, confirmado com quem viveu.', 1180, 700);
+  [['i-mail', 'Etapa um', 'Uma linha de detalhe'], ['i-doc', 'Etapa dois', 'Uma linha de detalhe'], ['i-user', 'Etapa três', 'Uma linha de detalhe']]
+    .forEach(([i, t, p], k) => no('problema', 1, 20 + k * 290, 60, 260,
+      `<div class="card passo alto"><span class="n">Etapa ${k + 1}</span><div class="icone">${ic(i, 20)}</div><h3>${t}</h3><p>${p}</p></div>`,
+      { id: 'pr' + k, de: k ? null : 't-problema', elo: k ? 'pr' + (k - 1) : null, atraso: k * 160 }));
+  [['Dor um', 'O efeito no dia a dia.', 40, 400, '-2deg'], ['Dor dois', 'O efeito no dia a dia.', 380, 420, '1.5deg']]
+    .forEach(([t, p, x, y, r], k) => no('problema', 2, x, y, 300, `<div class="postit rosa"><div class="icone">${ic('i-warn')}</div><h3>${t}</h3><p>${p}</p></div>`, { de: 't-problema', r, atraso: k * 180 }));
+
+  // Ramo 3
+  topico('solucao', 3, 'A solução', 'As peças, na ordem em que a informação passa.', 620, 700);
+  [['i-mail', 'Entrada', 'Ferramenta um', 'O que ela faz, em uma frase.', 'script', 'Roda sozinho'],
+   ['i-code', 'Automação', 'Ferramenta dois', 'O que ela faz, em uma frase.', 'ia', 'Escrito pela IA'],
+   ['i-chart', 'Saída', 'Ferramenta três', 'O que ela faz, em uma frase.', 'pessoa', 'Pessoa decide']]
+    .forEach(([i, n, h, p, q, ql], k) => no('solucao', k + 1, k * 420, 70, 360,
+      `<div class="card camada ${k === 1 ? 'escuro' : ''}"><span class="ordem" style="--cor:${COR.solucao}">${k + 1}</span><div class="icone">${ic(i, 24)}</div><div class="nome">${n}</div><h3>${h}</h3><p>${p}</p><div class="chips"><span class="chip ${q}">${ql}</span></div></div>`,
+      { id: 'so' + k, de: 't-solucao', elo: k ? 'so' + (k - 1) : null, cursor: q === 'pessoa' ? 'pessoa' : 'ia' }));
+  // Ferramenta que o público não conhece se mostra: a tela aparece só no passo 2 e some no 3
+  no('solucao', 2, 330, 425, 1300, tela({
+    app: 'Editor de código', projeto: 'Nome do projeto', arquivos: ['Código.gs'], funcao: 'rodarRotina',
+    linhas: ['<span class="c">// O que a rotina faz, em uma linha</span>', '', '<span class="k">function</span> <span class="f">rodarRotina</span>() {', '  <span class="c">// passo que você vai apontar</span>', '  <span class="f">fazAlgo</span>();', '}'],
+    marca: [4, 5],
+  }), { cls: 'sobre', de: 'so1', v: true, ate: 2 });
+  no('solucao', 4, 1300, 470, 480, `<div class="postit lima"><div class="icone">${ic('i-bulb')}</div><h3>Repare onde a IA está</h3><p>A nota que muda o olhar de quem assiste.</p></div>`, { de: 't-solucao', r: '1.5deg' });
+
+  // Ramo 4: trilha com visor, um passo por tecla
+  topico('fluxo', 4, 'O fluxo', 'Um item percorre o caminho, um passo por tecla.', 40, 700, 600);
+  const proximo = trilha('fluxo', 1, 'tr', [
+    ['i-mail', 'Chega', 'De onde vem', 'arquivo de exemplo.pdf', 'Como chegou'],
+    ['i-scan', 'É lido', 'O que se confere', 'arquivo de exemplo.pdf · conferido', 'Conferido'],
+    ['i-tag', 'Ganha nome', 'O padrão', '2025-01-10 - EXEMPLO.pdf', 'Nome no padrão'],
+    ['i-folder', 'É guardado', 'Onde fica', 'Pasta / 2025 / 01 / 2025-01-10 - EXEMPLO.pdf', 'Guardado'],
+  ]);
+  no('fluxo', proximo, 760, 640, 1020, `<div class="card bloco"><h3>Depois da trilha</h3><p>O que vem em seguida aparece só depois do último passo.</p><div class="mini"><span class="chip script">Simular</span>${ic('i-arrow', 20)}<span class="chip pessoa">Conferir</span>${ic('i-arrow', 20)}<span class="chip script">Aplicar</span></div></div>`, { de: 't-fluxo' });
+
+  // Ramo 5: painel com a comparação revelada num passo à parte
+  topico('resultado', 5, 'O resultado', 'O que a pessoa passa a ver.', 620, 30);
+  no('resultado', 1, 220, 300, 1360, `<div class="card dash"><div class="dash-topo">${ic('i-chart')}Nome do painel<span class="fic">Valores fictícios</span></div><div class="kpis">${[
+    ['Indicador um', 'R$ 0,0 mi', 'antes R$ 0,0 mi', 'sem mudança', 'neutro'],
+    ['Indicador dois', '0,0%', 'antes 0,0%', 'piorou', 'piora'],
+    ['Indicador sem documento', '—', '', 'Falta o documento', 'neutro', true],
+  ].map(([r, v, a, x, c, f]) => `<div class="kpi ${f ? 'falta' : ''}"><div class="r">${r}</div><div class="v">${v}</div><div class="c ${c}" data-revela="resultado:2">${a ? `<span class="antes">${a}</span>` : ''}<span class="var">${x}</span></div></div>`).join('')}</div></div>`, { de: 't-resultado' });
+  no('resultado', 2, 220, 740, 640, `<div class="postit lima regras"><h3>A regra do painel</h3><p>Só entra número com documento. O que falta aparece como traço, nunca estimado.</p></div>`, { de: 't-resultado', r: '1deg' });
+
+  // Ramo 6
+  topico('licao', 6, 'A lição', 'A frase que fica.', 600, 30, 600);
+  [['i-brain', 'Papel um', 'O que faz.'], ['i-code', 'Papel dois', 'O que faz.'], ['i-chart', 'Papel três', 'O que faz.']]
+    .forEach(([i, t, p], k) => no('licao', k + 1, 20 + k * 590, 330, 560,
+      `<div class="card papel ${k === 2 ? 'escuro' : ''}"><div class="icone">${ic(i, 24)}</div><h3>${t}</h3><p>${p}</p></div>`, { de: 't-licao', v: true }));
+  no('licao', 4, 20, 700, 1740, `<div class="card pedido"><div><h3>Faça agora</h3><p class="peq">Como usar o pedido ao lado.</p><button class="btn" id="copiar" type="button">${ic('i-copy', 18)}Copiar o pedido</button><span class="copiado" id="copiado" role="status">Pedido copiado.</span></div><pre id="texto-pedido">O pedido pronto para colar, com <mark>as partes que a pessoa troca</mark> em destaque.</pre></div>`, { de: 't-licao' });
+
+  // ===== FIM DO CONTEÚDO =====
+
+  // Escala do palco
+  function escala() {
+    const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+    $('palco').style.transform = `translate(-50%, -50%) scale(${s})`;
+  }
+  addEventListener('resize', escala); escala();
+
+  // Monta os nós no quadro
+  const mundo = $('mundo'), svg = $('linhas');
+  const NS = 'http://www.w3.org/2000/svg';
+  nos.forEach((n, k) => {
+    const el = document.createElement('div');
+    el.className = 'no oculto ' + (n.cls || '');
+    if (!n.id) n.id = 'n' + k;
+    el.id = n.id;
+    const [cx, cy] = n.abs ? [0, 0] : CEL[n.fase];
+    el.style.left = (cx + n.x) + 'px';
+    el.style.top = (cy + n.y) + 'px';
+    if (n.w) el.style.width = n.w + 'px';
+    if (n.r) el.style.setProperty('--r', n.r);
+    el.style.setProperty('--cor', COR[n.fase] || '#343B6B');
+    el.innerHTML = n.html;
+    mundo.appendChild(el);
+    n.el = el;
+  });
+  const porId = Object.fromEntries(nos.map(n => [n.id, n]));
+
+  // Linhas: curva entre os lados que se olham
+  const caixa = el => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
+  function curva(a, b, forcaH, forcaV) {
+    const A = caixa(a), B = caixa(b);
+    const ac = [A.x + A.w / 2, A.y + A.h / 2], bc = [B.x + B.w / 2, B.y + B.h / 2];
+    const dx = bc[0] - ac[0], dy = bc[1] - ac[1];
+    const horizontal = !forcaV && (forcaH || Math.abs(dx) > Math.abs(dy) * 1.1) && (B.x > A.x + A.w || B.x + B.w < A.x);
+    let p1, p2, c1, c2;
+    if (horizontal) {
+      p1 = [dx > 0 ? A.x + A.w : A.x, ac[1]];
+      p2 = [dx > 0 ? B.x : B.x + B.w, bc[1]];
+      const m = (p2[0] - p1[0]) / 2;
+      c1 = [p1[0] + m, p1[1]]; c2 = [p2[0] - m, p2[1]];
+    } else {
+      p1 = [ac[0], dy > 0 ? A.y + A.h : A.y];
+      p2 = [bc[0], dy > 0 ? B.y : B.y + B.h];
+      const m = (p2[1] - p1[1]) / 2;
+      c1 = [p1[0], p1[1] + m]; c2 = [p2[0], p2[1] - m];
+    }
+    return `M${p1} C${c1} ${c2} ${p2}`;
+  }
+  const linhas = [];
+  function criaLinhas() {
+    svg.innerHTML = ''; linhas.length = 0;
+    nos.forEach(n => {
+      [[n.de, n.galho ? 'galho' : 'folha'], [n.elo, 'elo']].forEach(([de, tipo]) => {
+        if (!de) return;
+        const p = document.createElementNS(NS, 'path');
+        p.setAttribute('d', curva(porId[de].el, n.el, tipo === 'elo' || n.h, tipo !== 'elo' && n.v));
+        p.setAttribute('class', tipo);
+        p.setAttribute('stroke', COR[n.fase] || '#343B6B');
+        if (tipo === 'elo') p.setAttribute('opacity', 0);
+        svg.appendChild(p);
+        const len = p.getTotalLength();
+        if (tipo !== 'elo') { p.style.strokeDasharray = len; p.style.strokeDashoffset = len; }
+        linhas.push({ p, n, tipo, len });
+      });
+    });
+  }
+
+  // Sequência de passos: centro, cada ramo do passo 1 ao último, e o mapa inteiro
+  const seq = [['centro', 0]];
+  ORDEM.forEach(f => {
+    const max = Math.max(...nos.filter(n => n.fase === f).map(n => n.b));
+    for (let b = 1; b <= max; b++) seq.push([f, b]);
+  });
+  seq.push(['tudo', 0]);
+
+  // Antes ou no ponto atual da apresentação?
+  const chegou = (f, b, fAlvo, bAlvo) => {
+    if (f === 'tudo') return true;
+    const i = ORDEM.indexOf(fAlvo), j = ORDEM.indexOf(f);
+    return i < j || (i === j && bAlvo <= b);
+  };
+  const visivel = (n, f, b) => {
+    if (n.ate) return f === n.fase && n.b <= b && b <= n.ate;
+    if (n.fase === 'centro') return true;
+    return chegou(f, b, n.fase, n.b);
+  };
+
+  // Câmera
+  function enquadra(x, y, w, h, margem = 60) {
+    const s = Math.min((1920 - 2 * margem) / w, (1080 - 2 * margem) / h, 1.15);
+    const tx = 960 - (x + w / 2) * s, ty = 540 - (y + h / 2) * s;
+    mundo.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+  }
+  function camera(f) {
+    if (f === 'centro') { const c = caixa($('centro')); return enquadra(c.x - 500, c.y - 300, c.w + 1000, c.h + 600); }
+    if (f === 'tudo') return enquadra(60, 60, 5580, 3180, 30);
+    const [x, y] = CEL[f];
+    enquadra(x, y, 1800, 1000, 40);
+  }
+
+  // Passo atual de cada trilha; fora do ramo, a trilha aparece concluída
+  function passoDaTrilha(t, f, b) {
+    if (f === t.fase && b >= t.b0 && b < t.b0 + t.passos.length) return b - t.b0;
+    return t.passos.length - 1;
+  }
+  function mostraTrilha(t, k) {
+    document.querySelectorAll(`[data-trilha="${t.id}"]`).forEach(e => {
+      const j = +e.dataset.passo;
+      e.classList.toggle('agora', j === k); e.classList.toggle('feito', j < k);
+    });
+    const rot = $(t.id + '-rot'), arq = $(t.id + '-arq');
+    if (!rot) return;
+    rot.textContent = t.passos[k][4];
+    arq.querySelector('span').textContent = t.passos[k][3];
+    arq.classList.toggle('pronto', k >= t.pronto);
+  }
+
+  // Cursor vai até o item novo; "Pessoa" quando a decisão é humana
+  const cursor = $('cursor');
+  function moveCursor(f, b) {
+    let novos = nos.filter(n => n.fase === f && n.b === b && n.html);
+    const t = trilhas.find(t => t.fase === f && b > t.b0 && b < t.b0 + t.passos.length);
+    if (t) novos = [porId[t.id + (b - t.b0)]];
+    if (!novos.length || f === 'tudo') { cursor.classList.add('fora'); return; }
+    const alvo = novos[novos.length - 1];
+    const c = caixa(alvo.el);
+    cursor.classList.remove('fora');
+    cursor.classList.toggle('pessoa', novos.some(n => n.cursor === 'pessoa'));
+    cursor.querySelector('.nome').textContent = cursor.classList.contains('pessoa') ? 'Pessoa' : 'IA';
+    // O cursor fica fora do cartão, no primeiro canto que não cobre outro nó nem sai do ramo
+    const nome = cursor.querySelector('.nome');
+    const cw = 30 + nome.offsetWidth, ch = 30 + nome.offsetHeight;
+    const outros = nos.filter(n => n !== alvo && visivel(n, f, b)).map(n => caixa(n.el));
+    const cel = CEL[f] && { x: CEL[f][0], y: CEL[f][1], w: 1800, h: 1000 };
+    const opcoes = [
+      [c.x + c.w - 6, c.y + c.h - 6],
+      [c.x + c.w - 6, c.y + c.h / 2 - ch / 2],
+      [c.x + 10, c.y + c.h - 6],
+      [c.x + c.w - cw - 10, c.y - ch + 6],
+    ];
+    // Nota de cada canto: área coberta de outros nós, mais o que sai do ramo; vence a menor
+    const corte = (a, b, c, d) => Math.max(0, Math.min(b, d) - Math.max(a, c));
+    const nota = ([x, y]) => outros.reduce((s, o) => s + corte(x, x + cw, o.x, o.x + o.w) * corte(y, y + ch, o.y, o.y + o.h), 0)
+      + (cel ? cw * ch - corte(x, x + cw, cel.x - 30, cel.x + cel.w + 30) * corte(y, y + ch, cel.y - 30, cel.y + cel.h + 30) : 0) * 10;
+    const [x, y] = opcoes.reduce((m, o) => nota(o) < nota(m) ? o : m);
+    cursor.style.transform = `translate(${x}px, ${y}px)`;
+  }
+
+  let pos = -1;
+  function mostra(n, avancou) {
+    n = Math.max(0, Math.min(seq.length - 1, n));
+    const fAnt = pos >= 0 ? seq[pos][0] : null;
+    pos = n;
+    const [f, b] = seq[n];
+
+    nos.forEach(no => {
+      const v = visivel(no, f, b);
+      no.el.classList.toggle('oculto', !v);
+      no.el.style.transitionDelay = v && avancou && no.fase === f && no.b === b ? `${0.35 + (no.atraso || 0) / 1000}s` : '';
+    });
+    linhas.forEach(l => {
+      const v = visivel(l.n, f, b);
+      if (l.tipo === 'elo') l.p.setAttribute('opacity', v ? 1 : 0);
+      else {
+        l.p.style.transitionDelay = v && avancou && l.n.fase === f && l.n.b === b ? `${(l.n.atraso || 0) / 1000}s` : '0s';
+        l.p.style.strokeDashoffset = v ? 0 : l.len;
+      }
+    });
+    // Partes de um nó reveladas num passo à parte: data-revela="ramo:passo"
+    document.querySelectorAll('[data-revela]').forEach(e => {
+      const [fa, ba] = e.dataset.revela.split(':');
+      e.classList.toggle('escondido', !chegou(f, b, fa, +ba));
+    });
+    trilhas.forEach(t => mostraTrilha(t, passoDaTrilha(t, f, b)));
+
+    if (f !== fAnt) camera(f);
+    moveCursor(f, b);
+
+    $('contador').textContent = `${n + 1} de ${seq.length}`;
+    $('barra').style.width = `${((n + 1) / seq.length) * 100}%`;
+    $('dica').style.visibility = n === 0 ? 'visible' : 'hidden';
+    history.replaceState(null, '', '#' + (n + 1));
+  }
+
+  document.addEventListener('keydown', ev => {
+    if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(ev.key)) { ev.preventDefault(); mostra(pos + 1, true); }
+    else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(ev.key)) { ev.preventDefault(); mostra(pos - 1, false); }
+    else if (ev.key === 'Home') { ev.preventDefault(); mostra(0, false); }
+    else if (ev.key === 'End') { ev.preventDefault(); mostra(seq.length - 1, false); }
+  });
+
+  // Dois cliques do mouse também avançam, sem selecionar texto
+  document.addEventListener('mousedown', ev => { if (ev.detail > 1 && !ev.target.closest('button')) ev.preventDefault(); });
+  document.addEventListener('dblclick', ev => {
+    if (ev.target.closest('button')) return;
+    getSelection().removeAllRanges();
+    mostra(pos + 1, true);
+  });
+
+  if ($('copiar')) $('copiar').onclick = async () => {
+    const txt = $('texto-pedido').innerText;
+    try { await navigator.clipboard.writeText(txt); }
+    catch (e) {
+      const r = document.createRange(); r.selectNodeContents($('texto-pedido'));
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); s.removeAllRanges();
+    }
+    $('copiado').classList.add('on'); setTimeout(() => $('copiado').classList.remove('on'), 2000);
+  };
+
+  // As linhas dependem do tamanho real dos nós, então esperam a fonte
+  document.fonts.ready.then(() => {
+    criaLinhas();
+    mundo.style.transition = 'none';
+    const h = parseInt(location.hash.slice(1), 10);
+    mostra(h >= 1 ? h - 1 : 0, false);
+    requestAnimationFrame(() => requestAnimationFrame(() => { mundo.style.transition = ''; }));
+  });
+})();
+</script>
+</body>
+</html>
